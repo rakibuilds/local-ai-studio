@@ -14,9 +14,21 @@ function getLocalLanIps(): string[] {
   return Array.from(ips);
 }
 
+// GitHub Pages build uses static export with a basePath.
+// Local dev/start uses standalone so Ollama + API routes work.
+const isPages = process.env.GITHUB_PAGES === "true";
+
 const nextConfig: NextConfig = {
-  output: "standalone",
-  allowedDevOrigins: getLocalLanIps(),
+  ...(isPages
+    ? {
+        output: "export",
+        basePath: "/local-ai-studio",
+        images: { unoptimized: true },
+      }
+    : {
+        output: "standalone",
+        allowedDevOrigins: getLocalLanIps(),
+      }),
 };
 
 export default nextConfig;
