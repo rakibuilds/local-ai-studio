@@ -17,7 +17,7 @@ export default function MessageList(props: any) {
 
   return <>
         {/* Chat Stream */}
-        <div ref={streamRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 md:px-6 py-4 sm:py-6">
+        <div ref={streamRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 sm:px-3 md:px-6 py-3 sm:py-4 md:py-6">
           <div className="max-w-3xl mx-auto space-y-4 sm:space-y-6">
             {!activeChat || activeChat.messages.length === 0 ? (
               <div className="py-6 sm:py-10 md:py-14 flex flex-col items-center text-center">
@@ -42,7 +42,7 @@ export default function MessageList(props: any) {
                       type="button"
                       key={item.title}
                       onClick={() => sendMessage(item.text)}
-                      className="p-3.5 sm:p-4 rounded-2xl bg-zinc-900/70 hover:bg-zinc-900 active:bg-zinc-800 border border-zinc-800/90 hover:border-zinc-700 transition group"
+                      className="p-3 sm:p-4 rounded-2xl bg-zinc-900/70 hover:bg-zinc-900 active:bg-zinc-800 border border-zinc-800/90 hover:border-zinc-700 transition group"
                     >
                       <div className="text-sm font-semibold text-zinc-100 group-hover:text-emerald-400 transition mb-1">
                         {item.title}
@@ -59,18 +59,30 @@ export default function MessageList(props: any) {
                 const hasMultiple = variants.length > 1;
                 const isLastAssistant = m.role === 'assistant' && i === activeChat.messages.length - 1;
 
+                // USER — rounded bubble, right-aligned
+                if (m.role === 'user') {
+                  return (
+                    <div key={i} className="flex justify-end">
+                      <div className="rounded-2xl px-3.5 sm:px-4 md:px-5 py-2.5 sm:py-3 text-[13px] sm:text-sm leading-relaxed bg-gradient-to-br from-blue-600/30 to-cyan-600/20 border border-blue-500/30 max-w-[92%] sm:max-w-[88%] md:max-w-2xl text-zinc-100 whitespace-pre-wrap break-words">
+                        {m.image && (
+                          <img
+                            src={m.image.path ?? m.image.dataUrl ?? ''}
+                            alt={`Attached image: ${m.image.name}`}
+                            className="max-h-72 sm:max-h-80 max-w-full rounded-xl object-contain mb-2"
+                          />
+                        )}
+                        <p className="whitespace-pre-wrap">{m.content}</p>
+                      </div>
+                    </div>
+                  );
+                }
+
+                // ASSISTANT — no card, just text on the background (DeepSeek/ChatGPT style)
                 return (
-                  <div
-                    key={i}
-                    className={`rounded-2xl px-3.5 sm:px-4 md:px-5 py-3 sm:py-3.5 text-sm leading-relaxed ${
-                      m.role === 'user'
-                        ? 'bg-gradient-to-br from-blue-600/25 to-cyan-600/15 border border-blue-500/30 ml-auto max-w-[92%] sm:max-w-[88%] md:max-w-2xl text-zinc-100 whitespace-pre-wrap break-words'
-                        : 'bg-zinc-900/90 border border-zinc-800/90 text-zinc-200 w-full'
-                    }`}
-                  >
-                    {/* Header row: model name + Copy + .md only */}
-                    <div className="flex items-center justify-between text-[10px] sm:text-[11px] uppercase tracking-wider text-zinc-500 mb-2 font-semibold gap-2">
-                      <span className="truncate">{m.role === 'user' ? 'You' : selectedModel}</span>
+                  <div key={i} className="w-full">
+                    {/* Header: model name + Copy + .md */}
+                    <div className="flex items-center justify-between text-[10px] sm:text-[11px] uppercase tracking-wider text-zinc-500 mb-1.5 sm:mb-2 font-semibold gap-2">
+                      <span className="truncate">{selectedModel}</span>
                       <div className="flex items-center gap-1 sm:gap-2 shrink-0">
                         {m.content && (
                           <>
@@ -81,52 +93,37 @@ export default function MessageList(props: any) {
                             >
                               <span className="inline-flex items-center gap-1"><Icon name="copy" className="h-3.5 w-3.5" /> {copiedMsgIdx === i ? 'Copied' : 'Copy'}</span>
                             </button>
-
-                            {m.role === 'assistant' && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  downloadBlob(m.content, `response_${i + 1}.md`, 'text/markdown;charset=utf-8')
-                                }
-                                className="px-1.5 sm:px-2 py-0.5 rounded bg-zinc-800/90 hover:bg-zinc-700 active:bg-zinc-600 text-zinc-300 transition normal-case font-medium text-[10px] sm:text-[11px]"
-                              >
-                                <span className="inline-flex items-center gap-1"><Icon name="download" className="h-3.5 w-3.5" /> .md</span>
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                downloadBlob(m.content, `response_${i + 1}.md`, 'text/markdown;charset=utf-8')
+                              }
+                              className="px-1.5 sm:px-2 py-0.5 rounded bg-zinc-800/90 hover:bg-zinc-700 active:bg-zinc-600 text-zinc-300 transition normal-case font-medium text-[10px] sm:text-[11px]"
+                            >
+                              <span className="inline-flex items-center gap-1"><Icon name="download" className="h-3.5 w-3.5" /> .md</span>
+                            </button>
                           </>
                         )}
                       </div>
                     </div>
 
-                    {m.role === 'user' ? (
-                      <div className="space-y-2">
-                        {m.image && (
-                          <img
-                            src={m.image.path ?? m.image.dataUrl ?? ''}
-                            alt={`Attached image: ${m.image.name}`}
-                            className="max-h-80 max-w-full rounded-xl object-contain"
-                          />
-                        )}
-                        <p className="whitespace-pre-wrap">{m.content}</p>
-                      </div>
-                    ) : (
-                      <div className="prose prose-invert prose-sm max-w-none break-words">
-                        <ReactMarkdown
-                          remarkPlugins={[remarkGfm]}
-                          components={{
-                            code: ({ className, children }) => (
-                              <CodeBlock className={className}>{children}</CodeBlock>
-                            ),
-                          }}
-                        >
-                          {m.content || 'Thinking...'}
-                        </ReactMarkdown>
-                      </div>
-                    )}
+                    {/* Answer text — no box */}
+                    <div className="prose prose-invert prose-sm max-w-none break-words text-[13px] sm:text-sm leading-relaxed">
+                      <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
+                        components={{
+                          code: ({ className, children }) => (
+                            <CodeBlock className={className}>{children}</CodeBlock>
+                          ),
+                        }}
+                      >
+                        {m.content || 'Thinking...'}
+                      </ReactMarkdown>
+                    </div>
 
-                    {/* Bottom bar: variant counter + Read aloud icon + red refresh — only on the last assistant message */}
+                    {/* Bottom bar: variant counter + Read aloud + red refresh — last assistant only */}
                     {isLastAssistant && (
-                      <div className="flex flex-wrap items-center gap-2 mt-3 pt-2 border-t border-zinc-800/70">
+                      <div className="flex flex-wrap items-center gap-2 mt-2.5 sm:mt-3">
                         {hasMultiple && (
                           <div className="inline-flex items-center gap-1 rounded-lg bg-zinc-800/60 px-1 py-0.5">
                             <button

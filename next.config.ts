@@ -1,35 +1,22 @@
 ﻿import type { NextConfig } from "next";
+import os from "os";
+
+function getLocalLanIps(): string[] {
+  const ips = new Set<string>(["localhost", "127.0.0.1", "0.0.0.0"]);
+  const nets = os.networkInterfaces();
+  for (const name of Object.keys(nets)) {
+    for (const net of nets[name] || []) {
+      if (net.family === "IPv4" && !net.internal) {
+        ips.add(net.address);
+      }
+    }
+  }
+  return Array.from(ips);
+}
 
 const nextConfig: NextConfig = {
-  output: 'standalone',
-  turbopack: {
-    rules: {
-      '*.css': {
-        loaders: ['@tailwindcss/turbopack'],
-      },
-    },
-  },
-  allowedDevOrigins: [
-    "localhost",
-    "10.*.*.*",
-    "172.16.*.*",
-    "172.17.*.*",
-    "172.18.*.*",
-    "172.19.*.*",
-    "172.20.*.*",
-    "172.21.*.*",
-    "172.22.*.*",
-    "172.23.*.*",
-    "172.24.*.*",
-    "172.25.*.*",
-    "172.26.*.*",
-    "172.27.*.*",
-    "172.28.*.*",
-    "172.29.*.*",
-    "172.30.*.*",
-    "172.31.*.*",
-    "192.168.*.*",
-  ],
+  output: "standalone",
+  allowedDevOrigins: getLocalLanIps(),
 };
 
 export default nextConfig;

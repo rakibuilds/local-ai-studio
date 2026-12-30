@@ -1,66 +1,57 @@
-# Architecture and development notes
+# Architecture and local data
 
-## What this project is
+## Local request flow
 
-Local AI Studio is a Next.js App Router interface for Ollama. The Next.js server calls the Ollama HTTP API. The browser does not connect directly to Ollama, so the Ollama URL is configured on the server.
+The browser talks to the Next.js server on the same host. Next.js calls the configured Ollama HTTP API. With the default `OLLAMA_BASE_URL`, both services run on the same computer at `127.0.0.1:11434`. A phone connects to Next.js over the local Wi-Fi or hotspot; it does not connect to Ollama directly and does not run model inference.
 
-This project is an interface and integration layer. It does not train models or bundle model weights.
+The app's own network requests are to same-origin API routes and the configured Ollama address. Project npm scripts set `NEXT_TELEMETRY_DISABLED=1`; the Docker build and runtime also disable Next.js telemetry. The QR code is generated locally by the installed `qrcode` package. Package installation, Docker image acquisition, and Ollama model downloads are setup-time activities and can be completed before moving the host offline. Optional microphone recognition and speech playback are provided by the browser/operating system; whether a particular device uses an online speech service is outside this app's control.
 
-## Main files
+## Source layout
 
 | Path | Responsibility |
 | --- | --- |
-| `src/app/page.tsx` | Chat UI, model and context selection, history, memories, skills, image attachment, document upload, and stream reader. |
-| `src/app/layout.tsx` | Root document and metadata. |
-| `src/app/globals.css` | Tailwind import and global CSS variables. |
-| `src/app/favicon.ico` | App favicon. |
+| `src/app/page.tsx` | Creates shared state and composes the interface components. |
+| `src/components/Sidebar.tsx` | Chat list, new chat, delete, and phone drawer. |
+| `src/components/Header.tsx` | Model, context, memory/skills entry points, export, and connection status. |
+| `src/components/MessageList.tsx` | Empty state, message history, markdown, variants, copy, download, and read aloud. |
+| `src/components/Composer.tsx` | Text input, image/file attach, voice input, send, and stop. |
+| `src/components/CodeBlock.tsx`, `Icon.tsx` | Markdown code rendering and shared SVG icons. |
+| `src/components/MemoryModal.tsx`, `SkillsModal.tsx`, `PhoneLinkModal.tsx` | Memory, skill, and local phone connection interfaces. |
+| `src/hooks/useStudioStorage.ts` | Loads and persists chats, memories, skills, and the active chat preference. |
+| `src/hooks/useChatStream.ts` | Sends prompts, streams replies, handles variants, cancellation, and saves completed output. |
+| `src/hooks/useModels.ts`, `useVoice.ts` | Ollama model selection and browser speech input/output. |
+| `src/lib/types.ts`, `export.ts`, `rag.ts`, `modelCapabilities.ts` | Shared data types, export helpers, document chunking/search, and model capability checks. |
 | `src/app/api/models/route.ts` | Reads installed models from Ollama `/api/tags`. |
-| `src/app/api/chat/route.ts` | Adds system/document context and proxies streamed requests to Ollama `/api/chat`. |
-| `src/app/api/rag/route.ts` | Extracts text, requests embeddings, and ranks document chunks. |
-| `src/app/api/storage/route.ts` | Reads and writes app data in `data/studio.json`. |
-| `src/lib/rag.ts` | Text chunking and cosine similarity helpers. |
-| `next.config.ts` | Standalone output, allowed dev origins, and Tailwind Turbopack loader. |
-| `Dockerfile` | Multi-stage standalone production image. |
-| `docker-compose.yml` | UI container connected to host Ollama, with persistent app data. |
-| `docker-compose.bundled.yml` | Compose override connecting the UI to bundled Ollama. |
+| `src/app/api/chat/route.ts` | Proxies chat requests and streamed responses to Ollama `/api/chat`. |
+| `src/app/api/rag/route.ts` | Extracts document text and calls Ollama embeddings for local search. |
+| `src/app/api/storage/route.ts` | Reads and writes persistent app JSON files. |
+| `src/app/api/uploads/route.ts`, `src/app/api/uploads/[filename]/route.ts` | Accept uploaded images and serve the saved files under `data/uploads/`. |
+| `src/app/api/network/route.ts` | Reports the server process's interface addresses for the phone QR/link dialog. In Docker, edit the QR link to use the host's LAN address. |
+| `src/app/api/show/route.ts` | Reads model metadata from Ollama `/api/show`. |
 
-## Request flow
+## Data and persistence
 
-1. The browser loads installed model names from `/api/models`.
-2. A chat request sends message history, selected model, system instructions, optional document context, and `numCtx` to `/api/chat`.
-3. PNG/JPEG attachments are kept in the local chat record and sent to Ollama as base64 image data in the message `images` array.
-4. The route sends `num_ctx` to Ollama and passes Ollama's newline-delimited JSON stream back to the browser.
-5. The browser reads the stream and appends generated text to the active assistant message.
-6. Chat, memory, skill, and attached image data is saved through `/api/storage` to `data/studio.json`.
+The storage API writes these files under `data/` in the app's working directory:
 
-Every Ollama route reads `OLLAMA_BASE_URL` at request time. Without it, the default is `http://127.0.0.1:11434`.
+| File | Contents |
+| --- | --- |
+| `data/chats.json` | Chat messages, image references, and response variants. |
+| `data/memories.json` | User memories. |
+| `data/skills.json` | Custom skills and enabled state. |
+| `data/uploads/` | Uploaded PNG/JPEG files referenced by chats. |
 
-## Runtime data and privacy
+The selected model and active chat ID are browser-local preferences. In Docker, `./data` is mounted at `/app/data`; keep that host directory to preserve chats and uploads through container replacement. Back up `data/` while the app is stopped or after a save has completed. There is no automatic retention limit; disk space is the practical limit.
 
-- Chat history, memories, skills, and attached image data are stored locally in `data/studio.json`.
-- Uploaded document text and embeddings are sent to the configured Ollama server. Treat a remote Ollama server as a separate machine that receives those requests.
-- Keep `.env` and `.env.local` private. Do not commit credentials, downloaded model weights, or private chat data.
-- The UI has no authentication. Keep it on localhost or a trusted network unless access control is added.
-- Image understanding requires a vision-capable Ollama model. Text-only models cannot analyze image attachments.
-- Image and video generation are not built into this app. Future generation integrations need an explicitly configured local backend and model workflow.
+The storage API writes JSON through temporary files and keeps `.bak` copies. Treat the host's `data/` directory as private. Do not commit it, `.env`, or `.env.local`.
 
-## Development and validation
+## Network and offline behavior
 
-Use Node.js 20.9 or newer. Install locked dependencies with `npm ci`, then run `npm run dev`. Before shipping app or deployment changes, run:
+- The app's default Ollama destination is `http://127.0.0.1:11434`. `OLLAMA_BASE_URL` can point to a different reachable Ollama server.
+- Prompts, uploaded document chunks, and images are sent to that configured Ollama server. A remote Ollama server receives them; use the default for same-host local inference.
+- Phone access requires only local routing between the phone and host. Internet and cellular data are not needed when software, dependencies, Docker images, and models are already installed.
+- The UI has no authentication and local HTTP is not encrypted. Bind it to localhost for host-only use, or use a trusted Wi-Fi/hotspot network for phone access. Do not expose it through a public port forward.
+- Image analysis requires a vision-capable installed model. Document upload/search requires the `nomic-embed-text` embedding model to be installed on the configured Ollama server.
 
-```powershell
-npm run build
-git diff --check
-```
+## Development notes
 
-This project uses Next.js 16 and Tailwind CSS 4. Check installed guides under `node_modules/next/dist/docs/` before changing Next.js APIs or conventions.
-
-## Change guidance
-
-- Keep Ollama calls on the server and read `OLLAMA_BASE_URL` in every route that calls Ollama.
-- Preserve chat streaming; Ollama returns newline-delimited JSON.
-- If changing context options, update the selector and explain hardware limits in the root README and CONTRIBUTING.md.
-- If changing attachment persistence or request shape, update both the chat UI and `/api/chat`, and document storage implications.
-- If adding persistent state, update `/api/storage`, validate its shape, and document whether it belongs in the `data` volume.
-- If changing Docker runtime files, check host-connected and bundled Compose configurations.
-- Keep quick setup in the root README, technical reference in `docs/`, and contributor workflow in CONTRIBUTING.md.
+Use Node.js 20.9 or newer. The project uses Next.js 16 and Tailwind CSS 4. Read the installed guides in `node_modules/next/dist/docs/` before changing Next.js conventions. The production build uses standalone output. For a local LAN session, `npm run dev:lan` or `npm run start:lan` binds the server to all host interfaces; firewall and client-isolation settings still apply.
