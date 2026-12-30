@@ -25,7 +25,7 @@ const LANG_EXT_MAP: Record<string, string> = {
   json: 'json', html: 'html', css: 'css', sql: 'sql', bash: 'sh', powershell: 'ps1', markdown: 'md', md: 'md',
 };
 
-type IconName = 'menu' | 'plus' | 'messages' | 'close' | 'trash' | 'download' | 'copy' | 'volume' | 'volumeOff' | 'image' | 'file' | 'mic' | 'send' | 'stop';
+type IconName = 'menu' | 'plus' | 'messages' | 'close' | 'trash' | 'download' | 'copy' | 'volume' | 'volumeOff' | 'image' | 'file' | 'mic' | 'send' | 'stop' | 'settings' | 'markdown';
 
 function Icon({ name, className = 'h-4 w-4' }: { name: IconName; className?: string }) {
   const paths: Record<IconName, React.ReactNode> = {
@@ -43,6 +43,8 @@ function Icon({ name, className = 'h-4 w-4' }: { name: IconName; className?: str
     mic: <><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-4 0h8" /></>,
     send: <><path d="m22 2-7 20-4-9-9-4zM22 2 11 13" /></>,
     stop: <><rect x="5" y="5" width="14" height="14" rx="2" /></>,
+    settings: <><circle cx="12" cy="12" r="3" /><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.6-1.4-2.4L5.3 15a8 8 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.6a8 8 0 0 1 1.7-1L9 7.3h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.6 1.4 2.4-1.4 1.1a8 8 0 0 1-.1 2Z" /></>,
+    markdown: <><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h15A1.5 1.5 0 0 1 21 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" /><path d="M7 15V9l2 2 2-2v6m3-3 2 2 2-2m-2 2V9" /></>,
   };
 
   return (
@@ -181,6 +183,7 @@ export default function CustomOllamaStudio() {
   const abortControllerRef = useRef<AbortController | null>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const contextSelectRef = useRef<HTMLSelectElement>(null);
 
   const chatsRef = useRef<ChatSession[]>([]);
   const memoriesRef = useRef<string[]>([]);
@@ -1024,6 +1027,7 @@ export default function CustomOllamaStudio() {
             <label className="flex shrink-0 items-center gap-1 text-[10px] sm:text-xs text-zinc-400" title="Larger context windows need more RAM or VRAM. Start small on laptops.">
               <span className="sr-only">Context</span>
               <select
+                ref={contextSelectRef}
                 aria-label="Context window"
                 value={numCtx}
                 onChange={(e) => setNumCtx(Number(e.target.value) as (typeof CONTEXT_SIZES)[number])}
@@ -1032,6 +1036,16 @@ export default function CustomOllamaStudio() {
                 {CONTEXT_SIZES.map((size) => <option key={size} value={size}>{size / 1024}K</option>)}
               </select>
             </label>
+
+            <button
+              type="button"
+              onClick={() => contextSelectRef.current?.focus()}
+              className="h-9 w-9 md:h-10 md:w-10 grid place-items-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 transition shrink-0"
+              aria-label="Settings: focus context window"
+              title="Settings — context window"
+            >
+              <Icon name="settings" className="h-4 w-4" />
+            </button>
 
             <button
               type="button"
@@ -1072,7 +1086,7 @@ export default function CustomOllamaStudio() {
                     onClick={() => exportChat('md')}
                     className="w-full text-left px-3.5 py-2.5 sm:py-2 hover:bg-zinc-800 text-zinc-200 flex items-center justify-between"
                   >
-                    <span>Markdown</span>
+                    <span className="inline-flex items-center gap-2"><Icon name="markdown" className="h-4 w-4" /> Markdown</span>
                     <span className="text-zinc-500 font-mono">.md</span>
                   </button>
                   <button

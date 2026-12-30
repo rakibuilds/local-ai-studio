@@ -1,5 +1,7 @@
 # Local AI Studio
 
+![Local AI Studio banner](public/banner.png)
+
 A local-first Next.js chat interface for models served by Ollama. The app discovers installed chat models, streams responses, and stores conversations, memories, and custom skills on the machine running Next.js.
 
 Ollama runs the model inference. This app does not train models or include model weights. You choose and download models separately. Chat and image understanding stay on the configured Ollama server; connecting to a remote server sends prompts and attachments to that server.
