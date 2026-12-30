@@ -1,14 +1,17 @@
 ﻿'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { DocChunk } from '@/lib/rag';
-
-type ImageAttachment = { name: string; dataUrl: string };
-type Message = { role: 'user' | 'assistant'; content: string; image?: ImageAttachment };
-type ChatSession = { id: string; title: string; messages: Message[]; updatedAt: number };
-type CustomSkill = { id: string; name: string; instruction: string; active: boolean };
+import Icon from '@/components/Icon';
+import CodeBlock from '@/components/CodeBlock';
+import { CONTEXT_SIZES } from '@/lib/types';
+import { copyText, downloadBlob, exportConversation } from '@/lib/export';
+import type { ChatSession, CustomSkill, ImageAttachment, Message } from '@/lib/types';
+import useStudioStorage from '@/hooks/useStudioStorage';
+import useModels from '@/hooks/useModels';
+import useVoice from '@/hooks/useVoice';
 
 const STARTER_PROMPTS = [
   { title: 'Build a Next.js Feature', text: 'Write a typed Next.js App Router API route with clean error handling.' },
@@ -17,141 +20,11 @@ const STARTER_PROMPTS = [
   { title: 'Analyze Uploaded File', text: 'Summarize the key details and structure from my attached document.' },
 ];
 
-const CONTEXT_SIZES = [4096, 8192, 16384, 32768, 65536, 131072, 262144] as const;
-
-const LANG_EXT_MAP: Record<string, string> = {
-  typescript: 'ts', ts: 'ts', tsx: 'tsx', javascript: 'js', js: 'js', jsx: 'jsx',
-  dart: 'dart', kotlin: 'kt', kt: 'kt', python: 'py', py: 'py', rust: 'rs', rs: 'rs',
-  json: 'json', html: 'html', css: 'css', sql: 'sql', bash: 'sh', powershell: 'ps1', markdown: 'md', md: 'md',
-};
-
-type IconName = 'menu' | 'plus' | 'messages' | 'close' | 'trash' | 'download' | 'copy' | 'volume' | 'volumeOff' | 'image' | 'file' | 'mic' | 'send' | 'stop' | 'settings' | 'markdown';
-
-function Icon({ name, className = 'h-4 w-4' }: { name: IconName; className?: string }) {
-  const paths: Record<IconName, React.ReactNode> = {
-    menu: <><path d="M4 6h16M4 12h16M4 18h16" /></>,
-    plus: <><path d="M12 5v14M5 12h14" /></>,
-    messages: <><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l-3 2v-7.5A7.5 7.5 0 0 1 9.5 6H12" /><path d="M16 3h5v5M21 3l-7 7" /></>,
-    close: <><path d="m6 6 12 12M18 6 6 18" /></>,
-    trash: <><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6" /></>,
-    download: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></>,
-    copy: <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" /></>,
-    volume: <><path d="M11 5 6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" /></>,
-    volumeOff: <><path d="M11 5 6 9H3v6h3l5 4zM16 9l5 6m0-6-5 6" /></>,
-    image: <><rect x="3" y="3" width="18" height="18" rx="3" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" /></>,
-    file: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6M8 13h8m-8 4h8" /></>,
-    mic: <><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-4 0h8" /></>,
-    send: <><path d="m22 2-7 20-4-9-9-4zM22 2 11 13" /></>,
-    stop: <><rect x="5" y="5" width="14" height="14" rx="2" /></>,
-    settings: <><circle cx="12" cy="12" r="3" /><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.6-1.4-2.4L5.3 15a8 8 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.6a8 8 0 0 1 1.7-1L9 7.3h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.6 1.4 2.4-1.4 1.1a8 8 0 0 1-.1 2Z" /></>,
-    markdown: <><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h15A1.5 1.5 0 0 1 21 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" /><path d="M7 15V9l2 2 2-2v6m3-3 2 2 2-2m-2 2V9" /></>,
-  };
-
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      {paths[name]}
-    </svg>
-  );
-}
-
-function downloadBlob(content: string, filename: string, mimeType: string) {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {}
-  try {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(ta);
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
-function CodeBlock({ children, className }: { children?: React.ReactNode; className?: string }) {
-  const [copied, setCopied] = useState(false);
-  const codeText = String(children || '').replace(/\n$/, '');
-  const isInline = !className && !codeText.includes('\n');
-
-  if (isInline) {
-    return (
-      <code className="bg-zinc-800/90 px-1.5 py-0.5 rounded-md text-emerald-300 text-xs font-mono break-words">
-        {children}
-      </code>
-    );
-  }
-
-  const lang = (className?.replace('language-', '') || 'txt').toLowerCase();
-  const ext = LANG_EXT_MAP[lang] || 'txt';
-
-  const copyCode = async () => {
-    if (await copyText(codeText)) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    }
-  };
-
-  const saveCodeFile = () => {
-    downloadBlob(codeText, `generated_${Date.now()}.${ext}`, 'text/plain;charset=utf-8');
-  };
-
-  return (
-    <div className="relative my-3.5 rounded-xl overflow-hidden border border-zinc-800 bg-[#0a0a0d] shadow-lg">
-      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-zinc-900/90 border-b border-zinc-800 text-xs text-zinc-400">
-        <span className="font-mono uppercase tracking-wider text-[10px] sm:text-[11px] text-zinc-300 shrink-0">
-          {lang}
-        </span>
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={saveCodeFile}
-            className="px-2 sm:px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 text-zinc-200 transition text-[10px] sm:text-[11px] font-medium"
-          >
-            <span className="inline-flex items-center gap-1"><Icon name="download" className="h-3.5 w-3.5" /> .{ext}</span>
-          </button>
-          <button
-            type="button"
-            onClick={copyCode}
-            className="px-2 sm:px-2.5 py-1 rounded-md bg-emerald-600/20 hover:bg-emerald-600/30 active:bg-emerald-600/40 border border-emerald-500/30 text-emerald-300 transition text-[10px] sm:text-[11px] font-medium"
-          >
-            <span className="inline-flex items-center gap-1"><Icon name="copy" className="h-3.5 w-3.5" /> {copied ? 'Copied' : 'Copy'}</span>
-          </button>
-        </div>
-      </div>
-      <pre className="p-3 sm:p-4 overflow-x-auto text-[11px] sm:text-xs leading-relaxed text-zinc-100 font-mono">
-        <code>{codeText}</code>
-      </pre>
-    </div>
-  );
-}
-
 export default function CustomOllamaStudio() {
-  const [models, setModels] = useState<string[]>([]);
-  const [selectedModel, setSelectedModel] = useState('');
-  const [ollamaError, setOllamaError] = useState('');
+  const { models, selectedModel, setSelectedModel, ollamaError } = useModels();
   const [numCtx, setNumCtx] = useState<(typeof CONTEXT_SIZES)[number]>(8192);
 
-  const [chats, setChats] = useState<ChatSession[]>([]);
-  const [memories, setMemories] = useState<string[]>([]);
-  const [skills, setSkills] = useState<CustomSkill[]>([]);
+  const { chats, setChats, memories, setMemories, skills, setSkills, activeId, setActiveId, persistToDisk } = useStudioStorage();
 
   const [newMemory, setNewMemory] = useState('');
   const [memoryModalOpen, setMemoryModalOpen] = useState(false);
@@ -160,14 +33,11 @@ export default function CustomOllamaStudio() {
   const [newSkillInstruction, setNewSkillInstruction] = useState('');
   const [skillsModalOpen, setSkillsModalOpen] = useState(false);
 
-  const [activeId, setActiveId] = useState<string>('');
   const [input, setInput] = useState('');
   const [imageAttachment, setImageAttachment] = useState<ImageAttachment | null>(null);
   const [loading, setLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarVisible, setSidebarVisible] = useState(true);
-  const [listening, setListening] = useState(false);
-  const [speakingIdx, setSpeakingIdx] = useState<number | null>(null);
   const [copiedMsgIdx, setCopiedMsgIdx] = useState<number | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
 
@@ -184,70 +54,6 @@ export default function CustomOllamaStudio() {
   const exportMenuRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const contextSelectRef = useRef<HTMLSelectElement>(null);
-
-  const chatsRef = useRef<ChatSession[]>([]);
-  const memoriesRef = useRef<string[]>([]);
-  const skillsRef = useRef<CustomSkill[]>([]);
-
-  useEffect(() => { chatsRef.current = chats; }, [chats]);
-  useEffect(() => { memoriesRef.current = memories; }, [memories]);
-  useEffect(() => { skillsRef.current = skills; }, [skills]);
-
-  const persistToDisk = useCallback(
-    async (
-      nextChats?: ChatSession[],
-      nextMemories?: string[],
-      nextSkills?: CustomSkill[]
-    ) => {
-      try {
-        await fetch('/api/storage', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chats: nextChats ?? chatsRef.current,
-            memories: nextMemories ?? memoriesRef.current,
-            skills: nextSkills ?? skillsRef.current,
-          }),
-        });
-      } catch {}
-    },
-    []
-  );
-
-  useEffect(() => {
-    fetch('/api/models')
-      .then(async (r) => ({ response: r, data: await r.json() }))
-      .then(({ response, data: d }) => {
-        if (d.models?.length) {
-          const names: string[] = d.models
-            .map((m: { name: string }) => m.name)
-            .filter((n: string) => !n.includes('embed') && !n.includes(':cloud'));
-          if (names.length) {
-            setModels(names);
-            setOllamaError('');
-            if (names.includes('qwen2.5-coder:7b')) setSelectedModel('qwen2.5-coder:7b');
-            else setSelectedModel(names[0]);
-          } else {
-            setOllamaError('Ollama is connected, but no chat models were found. Run `ollama pull qwen2.5-coder:7b` or install another model.');
-          }
-        } else {
-          setOllamaError(d.error || (!response.ok ? 'Could not load Ollama models.' : 'No local chat models found.'));
-        }
-      })
-      .catch((error: unknown) => setOllamaError(`Could not load Ollama models: ${error instanceof Error ? error.message : 'network error'}`));
-
-    fetch('/api/storage')
-      .then((r) => r.json())
-      .then((data) => {
-        if (Array.isArray(data.chats) && data.chats.length > 0) {
-          setChats(data.chats);
-          setActiveId(data.chats[0].id);
-        }
-        if (Array.isArray(data.memories)) setMemories(data.memories);
-        if (Array.isArray(data.skills)) setSkills(data.skills);
-      })
-      .catch(() => {});
-  }, []);
 
   // Smart auto-scroll: only when near bottom
   useEffect(() => {
@@ -277,12 +83,6 @@ export default function CustomOllamaStudio() {
     };
   }, []);
 
-  // Reset speech when switching chats
-  useEffect(() => {
-    try { window.speechSynthesis?.cancel(); } catch {}
-    setSpeakingIdx(null);
-  }, [activeId]);
-
   // Auto-resize textarea
   useEffect(() => {
     const ta = textareaRef.current;
@@ -293,6 +93,9 @@ export default function CustomOllamaStudio() {
 
   const activeChat = chats.find((c) => c.id === activeId);
   const activeSkills = skills.filter((s) => s.active);
+  const { listening, speakingIdx, startVoiceInput, speakResponse } = useVoice((transcript) => {
+    setInput((previous) => previous ? `${previous} ${transcript}` : transcript);
+  }, activeId);
 
   const addMemory = () => {
     const trimmed = newMemory.trim();
@@ -367,78 +170,15 @@ export default function CustomOllamaStudio() {
 
   const exportChat = (format: 'md' | 'json' | 'txt') => {
     if (!activeChat || activeChat.messages.length === 0) return;
-    const baseName = activeChat.title.replace(/[^a-z0-9]/gi, '_').toLowerCase() || 'chat_export';
-
-    if (format === 'json') {
-      const payload = {
-        title: activeChat.title,
-        model: selectedModel,
-        contextWindow: numCtx,
-        memories,
-        activeSkills: activeSkills.map((s) => s.name),
-        exportedAt: new Date().toISOString(),
-        messages: activeChat.messages,
-      };
-      downloadBlob(JSON.stringify(payload, null, 2), `${baseName}.json`, 'application/json');
-    } else if (format === 'txt') {
-      const txt = activeChat.messages
-        .map((m) => `[${m.role === 'user' ? 'YOU' : selectedModel.toUpperCase()}]\n${m.content}`)
-        .join('\n\n========================================\n\n');
-      downloadBlob(txt, `${baseName}.txt`, 'text/plain;charset=utf-8');
-    } else {
-      const md =
-        `# ${activeChat.title}\n\n- **Model:** ${selectedModel}\n- **Context:** ${numCtx}\n\n---\n\n` +
-        activeChat.messages
-          .map((m) => `### ${m.role === 'user' ? 'You' : selectedModel}\n\n${m.content}`)
-          .join('\n\n---\n\n');
-      downloadBlob(md, `${baseName}.md`, 'text/markdown;charset=utf-8');
-    }
+    exportConversation(format, {
+      title: activeChat.title,
+      model: selectedModel,
+      contextWindow: numCtx,
+      memories,
+      activeSkills: activeSkills.map((skill) => skill.name),
+      messages: activeChat.messages,
+    });
     setExportMenuOpen(false);
-  };
-
-  const startVoiceInput = () => {
-    const SpeechRecognition =
-      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
-        .SpeechRecognition ||
-      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
-
-    if (!SpeechRecognition) {
-      alert('Tap the microphone icon on your phone keyboard to dictate directly into the text box!');
-      return;
-    }
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const recognition: any = new SpeechRecognition();
-    recognition.lang = 'en-US';
-    recognition.interimResults = false;
-    recognition.onstart = () => setListening(true);
-    recognition.onend = () => setListening(false);
-    recognition.onerror = () => setListening(false);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    recognition.onresult = (event: any) => {
-      const transcript = event?.results?.[0]?.[0]?.transcript;
-      if (transcript) {
-        setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
-      }
-    };
-    recognition.start();
-  };
-
-  const speakResponse = (text: string, index: number) => {
-    if (!('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    if (speakingIdx === index) {
-      setSpeakingIdx(null);
-      return;
-    }
-    const cleanText = text
-      .replace(/```[\s\S]*?```/g, 'Code block omitted.')
-      .replace(/[#*`_]/g, '');
-    const utterance = new SpeechSynthesisUtterance(cleanText);
-    utterance.onend = () => setSpeakingIdx(null);
-    utterance.onerror = () => setSpeakingIdx(null);
-    setSpeakingIdx(index);
-    window.speechSynthesis.speak(utterance);
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -892,18 +632,14 @@ export default function CustomOllamaStudio() {
             className="md:hidden flex items-center gap-2.5 min-w-0 flex-1 text-left"
             aria-label="Close navigation"
           >
-            <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-emerald-400 to-cyan-600 flex items-center justify-center font-bold text-black text-xs shadow-md shrink-0">
-              AI
-            </div>
+            <img src="/icon.png" alt="" className="h-8 w-8 rounded-xl object-cover shadow-md shrink-0" />
             <div className="min-w-0">
               <div className="text-sm font-semibold tracking-tight text-white truncate">Local AI Studio</div>
               <div className="text-[10px] text-emerald-400 font-medium">Disk Synced • Offline</div>
             </div>
           </button>
           <div className="hidden md:flex items-center gap-2.5 min-w-0 flex-1">
-            <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-emerald-400 to-cyan-600 flex items-center justify-center font-bold text-black text-xs shadow-md shrink-0">
-              AI
-            </div>
+            <img src="/icon.png" alt="" className="h-8 w-8 rounded-xl object-cover shadow-md shrink-0" />
             <div className="min-w-0">
               <div className="text-sm font-semibold tracking-tight text-white truncate">Local AI Studio</div>
               <div className="text-[10px] text-emerald-400 font-medium">Disk Synced • Offline</div>
