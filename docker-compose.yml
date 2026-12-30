@@ -1,0 +1,27 @@
+services:
+  local-ai-studio:
+    build: .
+    image: local-ai-studio:latest
+    ports:
+      - "${UI_BIND_ADDRESS:-127.0.0.1}:3000:3000"
+    environment:
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      HOSTNAME: 0.0.0.0
+      PORT: 3000
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["bundled"]
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  ollama_data:
