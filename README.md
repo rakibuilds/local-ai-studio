@@ -2,6 +2,8 @@
 
 ![Local AI Studio banner](public/banner.png)
 
+> **New here?** Start with the [setup guide](SETUP.md). After running the app locally, open <http://localhost:3000/setup> for the visual walkthrough.
+
 Local AI Studio is a browser chat app for [Ollama](https://ollama.com/). Run the app and model on a laptop, desktop, or server you own. A phone or tablet can connect through the same local Wi-Fi or hotspot network; it only needs a browser.
 
 ## Offline use
@@ -16,7 +18,14 @@ By default, Ollama runs on the same host at `http://127.0.0.1:11434`. If you con
 
 ## Start on the host
 
-Install Node.js 20.9 or newer and Ollama. Start the Ollama service (the desktop app or system service, or run `ollama serve` in another terminal). From the project folder, install dependencies and pull a model while internet is available:
+Clone this repository to create the project folder, then open the written [setup guide](SETUP.md) for the screenshot walkthrough:
+
+```powershell
+git clone https://github.com/rakibuilds/local-ai-studio.git
+cd local-ai-studio
+```
+
+The visual guide at `http://localhost:3000/setup` becomes available after dependencies are installed and the local server is running. Install Node.js 20.9 or newer and Ollama. Start Ollama's desktop app or service; if it is not running, use `ollama serve` in another terminal. From the cloned project folder, install dependencies and pull a model while internet is available:
 
 ```powershell
 npm ci
@@ -24,7 +33,7 @@ ollama pull qwen2.5:0.5b
 npm run dev
 ```
 
-These commands also work in macOS and Linux terminals. Open <http://localhost:3000> on the host. `npm run dev` listens on all host interfaces so a phone can connect; keep the app on a trusted network and do not expose it publicly.
+These commands also work in macOS and Linux terminals. Open <http://localhost:3000> on the host, select the model you pulled, and send your first message. The default Ollama address is local to this computer. `npm run dev` listens on all host interfaces so a phone can connect; keep the app on a trusted network and do not expose it publicly.
 
 For a stronger or vision-capable model, install a model that fits the host and supports your task. For document upload and semantic search, install the embedding model once:
 
@@ -74,6 +83,7 @@ To run Ollama in a container too, use the [Docker operations guide](docs/docker.
 
 ## More documentation
 
+- [Setup guide with screenshots](SETUP.md)
 - [Ollama and context limits](docs/ollama-and-context.md)
 - [Phone and tablet access](docs/mobile-access.md)
 - [Docker operations](docs/docker.md)
