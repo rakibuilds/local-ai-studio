@@ -8,9 +8,15 @@ async function getEmbedding(input: string): Promise<number[]> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model: 'nomic-embed-text', input }),
   });
-  if (!res.ok) throw new Error(`Ollama embeddings failed (${res.status}). Install the nomic-embed-text model to use document search.`);
+  if (!res.ok) {
+    throw new Error(
+      `Ollama embeddings failed (${res.status}). Install the nomic-embed-text model to use document search.`
+    );
+  }
   const data = await res.json();
-  if (!Array.isArray(data.embeddings?.[0])) throw new Error('Ollama returned no document embedding.');
+  if (!Array.isArray(data.embeddings?.[0])) {
+    throw new Error('Ollama returned no document embedding.');
+  }
   return data.embeddings[0];
 }
 
@@ -35,18 +41,37 @@ export async function POST(req: NextRequest) {
     }
 
     if (!extractedText.trim()) {
-      return NextResponse.json({ error: 'No selectable text found (scanned image PDF)' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'No selectable text found (scanned image PDF)' },
+        { status: 400 }
+      );
     }
 
     const rawChunks = chunkText(extractedText, file.name);
-    const embeddedChunks: DocChunk[] = [];
 
-    for (const chunk of rawChunks) {
-      const embedding = await getEmbedding(chunk.text);
-      embeddedChunks.push({ ...chunk, embedding });
+    // Parallel embeddings with concurrency cap (order preserved by index)
+    const CONCURRENCY = 4;
+    const embeddedChunks: DocChunk[] = new Array(rawChunks.length);
+    let next = 0;
+
+    async function worker() {
+      while (next < rawChunks.length) {
+        const i = next++;
+        const chunk = rawChunks[i];
+        const embedding = await getEmbedding(chunk.text);
+        embeddedChunks[i] = { ...chunk, embedding };
+      }
     }
 
-    return NextResponse.json({ source: file.name, chunks: embeddedChunks, rawText: extractedText });
+    await Promise.all(
+      Array.from({ length: Math.min(CONCURRENCY, rawChunks.length) }, worker)
+    );
+
+    return NextResponse.json({
+      source: file.name,
+      chunks: embeddedChunks,
+      rawText: extractedText,
+    });
   }
 
   const { query, chunks = [] } = await req.json();
@@ -54,7 +79,10 @@ export async function POST(req: NextRequest) {
   try {
     queryEmbedding = await getEmbedding(query);
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Document search failed.' }, { status: 502 });
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Document search failed.' },
+      { status: 502 }
+    );
   }
 
   const topMatches = (chunks as DocChunk[])

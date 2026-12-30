@@ -1,6 +1,23 @@
 import type React from 'react';
 
-export type IconName = 'menu' | 'plus' | 'messages' | 'close' | 'trash' | 'download' | 'copy' | 'volume' | 'volumeOff' | 'image' | 'file' | 'mic' | 'send' | 'stop' | 'settings' | 'markdown';
+export type IconName =
+  | 'menu'
+  | 'plus'
+  | 'messages'
+  | 'close'
+  | 'trash'
+  | 'download'
+  | 'copy'
+  | 'volume'
+  | 'volumeOff'
+  | 'image'
+  | 'file'
+  | 'mic'
+  | 'send'
+  | 'stop'
+  | 'settings'
+  | 'markdown'
+  | 'refresh';
 
 export default function Icon({ name, className = 'h-4 w-4' }: { name: IconName; className?: string }) {
   const paths: Record<IconName, React.ReactNode> = {
@@ -20,6 +37,12 @@ export default function Icon({ name, className = 'h-4 w-4' }: { name: IconName; 
     stop: <rect x="5" y="5" width="14" height="14" rx="2" />,
     settings: <><circle cx="12" cy="12" r="3" /><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.6-1.4-2.4L5.3 15a8 8 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.6a8 8 0 0 1 1.7-1L9 7.3h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.6 1.4 2.4-1.4 1.1a8 8 0 0 1-.1 2Z" /></>,
     markdown: <><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h15A1.5 1.5 0 0 1 21 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" /><path d="M7 15V9l2 2 2-2v6m3-3 2 2 2-2m-2 2V9" /></>,
+    refresh: (
+      <>
+        <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+        <path d="M21 3v6h-6" />
+      </>
+    ),
   };
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className}>{paths[name]}</svg>;
 }

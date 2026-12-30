@@ -1,28 +1,41 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+
+const KEY = 'selectedModel';
 
 export default function useModels() {
   const [models, setModels] = useState<string[]>([]);
-  const [selectedModel, setSelectedModel] = useState('');
+  const [selectedModel, setModel] = useState<string>(() => {
+    try { return localStorage.getItem(KEY) ?? ''; } catch { return ''; }
+  });
   const [ollamaError, setOllamaError] = useState('');
 
+  const setSelectedModel = useCallback((name: string) => {
+    setModel(name);
+    try { localStorage.setItem(KEY, name); } catch {}
+  }, []);
+
   useEffect(() => {
-    fetch('/api/models')
-      .then(async (response) => ({ response, data: await response.json() }))
-      .then(({ response, data }) => {
-        if (data.models?.length) {
-          const names: string[] = data.models.map((model: { name: string }) => model.name).filter((name: string) => !name.includes('embed') && !name.includes(':cloud'));
-          if (names.length) {
-            setModels(names);
-            setOllamaError('');
-            setSelectedModel(names.includes('qwen2.5-coder:7b') ? 'qwen2.5-coder:7b' : names[0]);
-          } else {
-            setOllamaError('Ollama is connected, but no chat models were found. Run `ollama pull qwen2.5-coder:7b` or install another model.');
-          }
-        } else {
-          setOllamaError(data.error || (!response.ok ? 'Could not load Ollama models.' : 'No local chat models found.'));
+    const controller = new AbortController();
+
+    fetch('/api/models', { signal: controller.signal })
+      .then(async (response) => {
+        const data = await response.json();
+        const names: string[] = (data.models ?? [])
+          .map((m: { name: string }) => m.name)
+          .filter((n: string) => !n.includes('embed') && !n.includes(':cloud'));
+        if (!names.length) {
+          setOllamaError(data.error || 'No local chat models found. Install one with `ollama pull`.');
+          return;
         }
+        setModels(names);
+        setModel((current) => (names.includes(current) ? current : names[0]));
       })
-      .catch((error: unknown) => setOllamaError(`Could not load Ollama models: ${error instanceof Error ? error.message : 'network error'}`));
+      .catch((err) => {
+        if (err?.name === 'AbortError') return;
+        setOllamaError('Could not load Ollama models. Is Ollama running?');
+      });
+
+    return () => controller.abort();
   }, []);
 
   return { models, selectedModel, setSelectedModel, ollamaError };

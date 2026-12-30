@@ -3,72 +3,69 @@ import fs from 'fs/promises';
 import path from 'path';
 
 const DATA_DIR = path.join(process.cwd(), 'data');
-const CHATS_FILE = path.join(DATA_DIR, 'chats.json');
-const MEMORIES_FILE = path.join(DATA_DIR, 'memories.json');
-const SKILLS_FILE = path.join(DATA_DIR, 'skills.json');
-const LEGACY_STUDIO_FILE = path.join(DATA_DIR, 'studio.json');
+const KEYS = ['chats', 'memories', 'skills'] as const;
+const fileFor = (key: string) => path.join(DATA_DIR, `${key}.json`);
 
-type StudioData = {
-  chats: unknown[];
-  memories: string[];
-  skills: unknown[];
-};
-
-async function readJsonFile<T>(filePath: string, fallback: T): Promise<T> {
+// null means "file does not exist". Any other problem is a real error.
+async function readJson(file: string): Promise<any> {
   try {
-    const raw = await fs.readFile(filePath, 'utf-8');
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
+    return JSON.parse(await fs.readFile(file, 'utf-8'));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw e;
   }
 }
 
-async function writeJsonFile(filePath: string, data: unknown) {
+// Keep a backup, then swap in the new file in one step
+async function writeJson(file: string, data: unknown) {
   await fs.mkdir(DATA_DIR, { recursive: true });
-  await fs.writeFile(filePath, JSON.stringify(data, null, 2), 'utf-8');
+  await fs.copyFile(file, `${file}.bak`).catch((e) => { if (e.code !== 'ENOENT') throw e; });
+  await fs.writeFile(`${file}.tmp`, JSON.stringify(data, null, 2), 'utf-8');
+  await fs.rename(`${file}.tmp`, file);
 }
 
-async function migrateLegacyIfNeeded() {
-  try {
-    const legacyRaw = await fs.readFile(LEGACY_STUDIO_FILE, 'utf-8');
-    const legacy = JSON.parse(legacyRaw);
-
-    await fs.mkdir(DATA_DIR, { recursive: true });
-
-    try { await fs.access(CHATS_FILE); } catch { await writeJsonFile(CHATS_FILE, legacy.chats || []); }
-    try { await fs.access(MEMORIES_FILE); } catch { await writeJsonFile(MEMORIES_FILE, legacy.memories || []); }
-    try { await fs.access(SKILLS_FILE); } catch { await writeJsonFile(SKILLS_FILE, legacy.skills || []); }
-  } catch {
-    // No legacy studio.json present; ignore
-  }
-}
+export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  await migrateLegacyIfNeeded();
-
-  const [chats, memories, skills] = await Promise.all([
-    readJsonFile<unknown[]>(CHATS_FILE, []),
-    readJsonFile<string[]>(MEMORIES_FILE, []),
-    readJsonFile<unknown[]>(SKILLS_FILE, []),
-  ]);
-
-  return NextResponse.json({ chats, memories, skills });
+  try {
+    const [chats, memories, skills] = await Promise.all(
+      KEYS.map(async (k) => (await readJson(fileFor(k))) ?? []),
+    );
+    return NextResponse.json(
+      { chats, memories, skills },
+      {
+        headers: {
+          'Cache-Control': 'no-store, no-cache, must-revalidate',
+          'Pragma': 'no-cache',
+        },
+      }
+    );
+  } catch (e) {
+    console.error('Load failed:', e);
+    return NextResponse.json({ error: 'Saved data could not be read.' }, { status: 500 });
+  }
 }
 
+let queue: Promise<unknown> = Promise.resolve();
+
 export async function POST(req: NextRequest) {
-  const body = await req.json();
-  const tasks: Promise<void>[] = [];
-
-  if (body.chats !== undefined) {
-    tasks.push(writeJsonFile(CHATS_FILE, body.chats));
+  // Blocks simple cross-site form posts
+  if (!req.headers.get('content-type')?.startsWith('application/json')) {
+    return NextResponse.json({ error: 'JSON only.' }, { status: 415 });
   }
-  if (body.memories !== undefined) {
-    tasks.push(writeJsonFile(MEMORIES_FILE, body.memories));
+  const body = await req.json().catch(() => null);
+  if (!body || KEYS.some((k) => body[k] !== undefined && !Array.isArray(body[k]))) {
+    return NextResponse.json({ error: 'Invalid data.' }, { status: 400 });
   }
-  if (body.skills !== undefined) {
-    tasks.push(writeJsonFile(SKILLS_FILE, body.skills));
+  const job = queue.then(async () => {
+    for (const k of KEYS) if (body[k] !== undefined) await writeJson(fileFor(k), body[k]);
+  });
+  queue = job.catch(() => {});
+  try {
+    await job;
+    return NextResponse.json({ ok: true });
+  } catch (e) {
+    console.error('Save failed:', e);
+    return NextResponse.json({ error: 'Could not save.' }, { status: 500 });
   }
-
-  await Promise.all(tasks);
-  return NextResponse.json({ ok: true });
 }

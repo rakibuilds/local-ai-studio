@@ -6,6 +6,12 @@ export const metadata: Metadata = {
   description: "A private chat workspace powered by your local Ollama models.",
 };
 
+export const viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#09090b",
+};
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className="h-full antialiased">
